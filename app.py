@@ -1,11 +1,20 @@
-import os, psycopg2, psycopg2.extras
+import os, psycopg2, psycopg2.extras, requests as http
 from flask import Flask, jsonify, request, render_template
 
 app = Flask(__name__)
 DB = os.environ.get("DATABASE_URL", "")
+SLACK_WEBHOOK = os.environ.get("SLACK_WEBHOOK_URL", "")
 
 def get_conn():
     return psycopg2.connect(DB, sslmode="require")
+
+def notify_slack(cart_id, zone):
+    if not SLACK_WEBHOOK:
+        return
+    try:
+        http.post(SLACK_WEBHOOK, json={"cart_id": cart_id, "zone": zone}, timeout=5)
+    except Exception as e:
+        print("Slack notify error:", e)
 
 def init_db():
     with get_conn() as conn:
@@ -78,6 +87,7 @@ def create_request():
                 cur.execute("INSERT INTO spill_requests (cart_id, zone) VALUES (%s, %s) RETURNING id", (cart_id, zone))
                 new_id = cur.fetchone()["id"]
                 conn.commit()
+                notify_slack(cart_id, zone)
                 return jsonify({"id": new_id, "message": "Solicitud creada"})
     except Exception as e:
         return jsonify({"error": str(e)}), 500
